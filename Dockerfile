@@ -5,7 +5,7 @@ FROM python:3.14.7-slim-trixie@sha256:ce40764625a4ff50df3548277632e7f96c4e77fe75
 ENV PATH="/opt/sds-venv/bin:$PATH" \
     PYTHONPATH="/app" \
     PYTHONUNBUFFERED="1" \
-    UV_COMPILE_BYTECODE="1" \
+    PYTHONDONTWRITEBYTECODE="1" \
     UV_LINK_MODE="copy" \
     UV_PROJECT_ENVIRONMENT="/opt/sds-venv"
 
@@ -13,7 +13,10 @@ WORKDIR /app
 
 COPY --from=uv /uv /uvx /bin/
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project \
+    && rm -rf /root/.cache/uv \
+    && find /opt/sds-venv -type f -name '*.pyc' -delete \
+    && find /opt/sds-venv -type d -name '__pycache__' -empty -delete
 
 COPY app/ ./app/
 RUN groupadd --gid 10001 sds \
