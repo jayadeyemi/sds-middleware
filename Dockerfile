@@ -1,46 +1,33 @@
-# Use Python 3.11 slim image as base
-FROM python:3.11-slim
+FROM ghcr.io/astral-sh/uv:0.8.22@sha256:9874eb7afe5ca16c363fe80b294fe700e460df29a55532bbfea234a0f12eddb1 AS uv
 
-# Set working directory
+FROM python:3.14.7-slim-trixie@sha256:ce40764625a4ff50df3548277632e7f96c4e77fe75fa848aae9885476e7df5a4
+
+ENV PATH="/opt/sds-venv/bin:$PATH" \
+    PYTHONPATH="/app" \
+    PYTHONUNBUFFERED="1" \
+    PYTHONDONTWRITEBYTECODE="1" \
+    UV_LINK_MODE="copy" \
+    UV_PROJECT_ENVIRONMENT="/opt/sds-venv"
+
 WORKDIR /app
 
-# Install system dependencies and uv
-RUN apt-get update && apt-get install -y \
-    curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && curl -LsSf https://astral.sh/uv/install.sh | sh
+COPY --from=uv /uv /uvx /bin/
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project \
+    && rm -rf /root/.cache/uv \
+    && find /opt/sds-venv -type f -name '*.pyc' -delete \
+    && find /opt/sds-venv -type d -name '__pycache__' -empty -delete
 
-# Add uv to PATH
-ENV PATH="/root/.local/bin:$PATH"
-
-# Copy project files
-COPY pyproject.toml ./
-COPY README.md ./
-
-# Copy application code
 COPY app/ ./app/
-COPY examples/ ./examples/
-COPY scripts/ ./scripts/
+RUN groupadd --gid 10001 sds \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin sds \
+    && install -d -o 10001 -g 10001 -m 0750 /app/staging
 
-# Update database host in sds.cfg for Docker environment
-RUN sed -i 's/^host = localhost$/host = db/' app/core/sds.cfg
+USER 10001:10001
 
-# Create necessary directories with proper permissions
-RUN mkdir -p storages/caches storages/jobs && \
-    chmod -R 777 storages
-
-# Install Python dependencies
-RUN /root/.local/bin/uv sync
-
-# Expose the application port
 EXPOSE 8080
 
-# Set environment variables
-ENV PYTHONUNBUFFERED=1
-
-# Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8080/ || exit 1
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=5).read()"]
 
-# Run the application
-CMD ["/root/.local/bin/uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

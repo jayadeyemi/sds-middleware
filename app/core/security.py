@@ -1,7 +1,7 @@
 import ipaddress
+import hmac
 from typing import Optional, Dict
-from fastapi import Request, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Request, status
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 from app.core.config import settings
@@ -16,7 +16,6 @@ class ClientSecretMiddleware(BaseHTTPMiddleware):
     
     # Paths that don't require authentication
     EXEMPT_PATHS = {
-        "/",
         "/docs",
         "/redoc",
         "/openapi.json",
@@ -34,14 +33,12 @@ class ClientSecretMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.default_client_secret = default_client_secret
         self.site_secrets = site_secrets
-        self.localhost_ips = {
-            ipaddress.ip_address("127.0.0.1"),
-            ipaddress.ip_address("::1"),
-        }
-        # Docker gateway IPs (typical ranges)
-        self.docker_networks = [
-            ipaddress.ip_network("172.16.0.0/12"),  # Docker default bridge
-            ipaddress.ip_network("192.168.0.0/16"),  # Docker custom networks
+        # Proxy headers are trusted only when the direct peer is a known local
+        # proxy. Private client addresses are not themselves authentication.
+        self.trusted_proxy_networks = [
+            ipaddress.ip_network("127.0.0.0/8"),
+            ipaddress.ip_network("::1/128"),
+            ipaddress.ip_network("172.16.0.0/12"),
         ]
     
     def get_site_from_request(self, request: Request) -> Optional[str]:
@@ -69,48 +66,37 @@ class ClientSecretMiddleware(BaseHTTPMiddleware):
             return self.site_secrets[site]
         return self.default_client_secret
     
-    def is_localhost(self, ip: str, request: Request = None) -> bool:
-        """Check if the request comes from localhost or Docker internal network."""
+    def is_localhost(self, ip: str) -> bool:
+        """Return whether the resolved client address is loopback."""
+        try:
+            return ipaddress.ip_address(ip).is_loopback
+        except ValueError:
+            return False
+
+    def is_trusted_proxy(self, ip: str) -> bool:
+        """Return whether a direct peer may supply forwarding headers."""
+        # Starlette's in-process TestClient uses this non-network peer name.
+        if ip == "testclient":
+            return True
         try:
             client_ip = ipaddress.ip_address(ip)
-            
-            # Check if it's a standard localhost IP
-            if client_ip in self.localhost_ips:
-                return True
-            
-            # Check if it's from Docker internal network
-            for network in self.docker_networks:
-                if client_ip in network:
-                    return True
-            
-            # Check if Host header indicates localhost
-            if request:
-                host_header = request.headers.get("host", "")
-                if host_header.startswith("localhost") or host_header.startswith("127.0.0.1"):
-                    return True
-            
-            return False
+            return any(client_ip in network for network in self.trusted_proxy_networks)
         except ValueError:
             return False
     
     def get_client_ip(self, request: Request) -> str:
         """Extract client IP from request, considering proxy headers."""
-        # Check for X-Forwarded-For header (common with reverse proxies)
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            # X-Forwarded-For can contain multiple IPs, take the first one
-            return forwarded_for.split(",")[0].strip()
-        
-        # Check for X-Real-IP header (common with nginx)
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip.strip()
-        
-        # Fallback to direct client IP
-        if request.client:
-            return request.client.host
-        
-        return "unknown"
+        direct_ip = request.client.host if request.client else "unknown"
+        if self.is_trusted_proxy(direct_ip):
+            forwarded_for = request.headers.get("X-Forwarded-For")
+            if forwarded_for:
+                return forwarded_for.split(",", 1)[0].strip()
+
+            real_ip = request.headers.get("X-Real-IP")
+            if real_ip:
+                return real_ip.strip()
+
+        return direct_ip
     
     def validate_client_secret(self, request: Request) -> bool:
         """Validate client secret from headers, using site-specific secret if available."""
@@ -120,18 +106,18 @@ class ClientSecretMiddleware(BaseHTTPMiddleware):
         # Check Authorization header
         auth_header = request.headers.get("Authorization")
         if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ")[1]
-            return token == expected_secret
+            token = auth_header.removeprefix("Bearer ")
+            return hmac.compare_digest(token, expected_secret)
         
         # Check X-Client-Secret header
         client_secret_header = request.headers.get("X-Client-Secret")
         if client_secret_header:
-            return client_secret_header == expected_secret
+            return hmac.compare_digest(client_secret_header, expected_secret)
         
         # Check query parameter
         client_secret_param = request.query_params.get("client_secret")
         if client_secret_param:
-            return client_secret_param == expected_secret
+            return hmac.compare_digest(client_secret_param, expected_secret)
         
         return False
     
@@ -147,7 +133,7 @@ class ClientSecretMiddleware(BaseHTTPMiddleware):
         site = self.get_site_from_request(request)
         
         # Skip validation for localhost
-        if self.is_localhost(client_ip, request):
+        if self.is_localhost(client_ip):
             site_info = f" for site '{site}'" if site else ""
             logger.info(f"Localhost request from {client_ip}{site_info}, skipping client secret validation")
             response = await call_next(request)
