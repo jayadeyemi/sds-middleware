@@ -4,6 +4,7 @@ from app.main import app
 from app.core.config import settings
 
 client = TestClient(app)
+external_client = TestClient(app, client=("198.51.100.10", 50000))
 
 
 def test_localhost_request_no_auth_required():
@@ -19,6 +20,12 @@ def test_external_request_requires_auth():
     response = client.get("/", headers={"X-Forwarded-For": "192.168.1.100"})
     assert response.status_code == 401
     assert "Missing or invalid client secret" in response.text
+
+
+def test_untrusted_client_cannot_spoof_localhost_with_forwarding_header():
+    """Forwarding headers from an untrusted peer cannot bypass authentication."""
+    response = external_client.get("/", headers={"X-Forwarded-For": "127.0.0.1"})
+    assert response.status_code == 401
 
 
 def test_external_request_with_default_client_secret():
@@ -177,3 +184,7 @@ def test_config_endpoint_security():
         }
     )
     assert response.status_code == 200
+    response_text = response.text
+    assert settings.webserver.client_secret not in response_text
+    assert settings.database.password not in response_text
+    assert not any(secret in response_text for secret in settings.webserver.site_secrets.values())

@@ -1,0 +1,21 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/jayadeyemi/sds-middleware/security/vex/python-3.14.7/cve-2026-15308",
+  "author": "https://github.com/jayadeyemi",
+  "timestamp": "2026-08-16T07:30:06Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-15308"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/python@3.14.7"
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "The NVD CPE record lists 3.15.0 as the only fixed version, but CPython commit 07efb08123ba9367a7107325adb9d5626dca1ca9 is the official 3.14 backport and is an ancestor of the signed v3.14.7 release tag commit 823f0323ee6ec1402088b73bce1a38473cac36dc."
+    }
+  ]
+}

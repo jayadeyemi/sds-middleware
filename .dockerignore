@@ -29,6 +29,8 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+tests/
+test_site_auth_demo.py
 
 # Logs
 *.log
@@ -45,6 +47,7 @@ worker.log
 # Git
 .git/
 .gitignore
+.github/
 
 # Documentation build
 docs/_build/
@@ -60,3 +63,7 @@ tests/random_file.txt
 
 # Storage (will be mounted as volume)
 storages/
+
+# Runtime-unneeded developer sources
+examples/
+scripts/

@@ -37,4 +37,15 @@ async def read_root():
 
 @app.get("/config")
 async def read_config():
-    return settings.model_dump()
+    # Configuration presence is useful for diagnostics, but credentials,
+    # filesystem paths, service locations, and key material must not be echoed.
+    return {
+        "webserver": {
+            "url_base_path": settings.webserver.url_base_path,
+            "debug_level": settings.webserver.debug_level,
+            "port": settings.webserver.port,
+            "env": settings.webserver.env,
+            "use_ssl": settings.webserver.use_ssl,
+            "site_count": len(settings.webserver.site_secrets),
+        }
+    }

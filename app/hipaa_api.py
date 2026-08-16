@@ -6,7 +6,7 @@ for worker API authentication and data access with HIPAA compliance.
 """
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 
@@ -28,26 +28,24 @@ router = APIRouter(prefix="/hipaa", tags=["hipaa"])
 
 class CreateTokenRequest(BaseModel):
     """Request model for creating encrypted JWT token"""
+    model_config = ConfigDict(json_schema_extra={
+        "example": {
+            "payload": {
+                "worker_id": "worker-123",
+                "permissions": ["read", "write"],
+                "data_scope": "clinical_records"
+            },
+            "purpose": "worker_auth",
+            "user_id": "admin@example.com",
+            "expiry_hours": 24
+        }
+    })
+
     payload: Dict[str, Any] = Field(..., description="Data to encrypt in token")
     purpose: TokenPurpose = Field(..., description="Token purpose (worker_auth, data_access, file_download, admin_access)")
     user_id: Optional[str] = Field(None, description="User identifier for audit trail")
     expiry_hours: Optional[int] = Field(24, ge=1, le=168, description="Token expiration in hours (1-168, default: 24)")
     
-    class Config:
-        schema_extra = {
-            "example": {
-                "payload": {
-                    "worker_id": "worker-123",
-                    "permissions": ["read", "write"],
-                    "data_scope": "clinical_records"
-                },
-                "purpose": "worker_auth",
-                "user_id": "admin@example.com",
-                "expiry_hours": 24
-            }
-        }
-
-
 class CreateTokenResponse(BaseModel):
     """Response model for token creation"""
     success: bool
@@ -60,16 +58,15 @@ class CreateTokenResponse(BaseModel):
 
 class ValidateTokenRequest(BaseModel):
     """Request model for token validation"""
+    model_config = ConfigDict(json_schema_extra={
+        "example": {
+            "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+            "expected_purpose": "worker_auth"
+        }
+    })
+
     token: str = Field(..., description="JWT token to validate and decrypt")
     expected_purpose: Optional[TokenPurpose] = Field(None, description="Expected token purpose for validation")
-    
-    class Config:
-        schema_extra = {
-            "example": {
-                "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-                "expected_purpose": "worker_auth"
-            }
-        }
 
 
 class ValidateTokenResponse(BaseModel):
